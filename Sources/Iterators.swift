@@ -91,4 +91,56 @@ public extension RecurrenceRule {
 
         return occurrences.sorted { $0.isBeforeOrSame(with: $1) }
     }
+
+    func nextOccurrence(after date: Date) -> Date? {
+        guard let _ = JavaScriptBridge.rrulejs() else {
+            return nil
+        }
+
+        let ruleJSONString = toJSONString(endless: Iterator.endlessRecurrenceCount)
+        let _ = Iterator.rruleContext?.evaluateScript("var rule = new RRule({ \(ruleJSONString) })")
+
+        var currentDate = date
+        while true {
+            let currentDateJSON = RRule.ISO8601DateFormatter.string(from: currentDate)
+            let nextBaseJSValue = Iterator.rruleContext?.evaluateScript("rule.after(new Date('\(currentDateJSON)'), false)")
+            var nextBaseDate: Date? = nil
+            if let jsValue = nextBaseJSValue, !jsValue.isNull, !jsValue.isUndefined {
+                nextBaseDate = jsValue.toDate()
+            }
+
+            if let rdates = rdate?.dates {
+                let futureRDates = rdates.filter { $0.isAfter(currentDate) }
+                if let minRDate = futureRDates.min() {
+                    if let baseDate = nextBaseDate {
+                        if minRDate.isBefore(baseDate) {
+                            nextBaseDate = minRDate
+                        }
+                    } else {
+                        nextBaseDate = minRDate
+                    }
+                }
+            }
+
+            guard let candidate = nextBaseDate else {
+                return nil
+            }
+
+            var isExcluded = false
+            if let exdates = exdate?.dates, let component = exdate?.component {
+                for exdate in exdates {
+                    if calendar.isDate(candidate, equalTo: exdate, toGranularity: component) {
+                        isExcluded = true
+                        break
+                    }
+                }
+            }
+
+            if !isExcluded {
+                return candidate
+            }
+
+            currentDate = candidate
+        }
+    }
 }
