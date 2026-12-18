@@ -1063,17 +1063,27 @@
               }
               if (daypos < 0) {
                 // we're trying to emulate python's aList[-n]
-                i = tmp.slice(daypos)[0]
+                // (slice() clamps an out-of-range -n to the first element,
+                // so index directly and skip when it falls outside the set)
+                i = tmp[tmp.length + daypos]
               } else {
                 i = tmp[daypos]
               }
+              if (i === undefined) continue
 
               var time = timeset[timepos]
               var date = dateutil.fromOrdinal(ii.yearordinal + i)
               var res = dateutil.combine(date, time)
-              // XXX: can this ever be in the array?
-              // - compare the actual date instead?
-              if (!contains(poslist, res)) poslist.push(res)
+              // Two positions can select the same instant (e.g. 1 and -4 in a
+              // set of four), so compare by time value, not object identity.
+              var isDuplicate = false
+              for (var d = 0; d < poslist.length; d++) {
+                if (poslist[d].getTime() === res.getTime()) {
+                  isDuplicate = true
+                  break
+                }
+              }
+              if (!isDuplicate) poslist.push(res)
             } catch (e) {}
           }
 

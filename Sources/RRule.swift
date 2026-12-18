@@ -45,6 +45,10 @@ public struct RRule {
 
         var recurrenceRule = RecurrenceRule(frequency: .daily)
         var ruleFrequency: RecurrenceFrequency?
+        var plainByWeekdays: [EKWeekday] = []
+        var ordinalByWeekdays: [EKWeekday] = []
+        var bydayPositions: [Int] = []
+        var hasInvalidOrMixedByDayToken = false
         for rule in rules {
             let ruleComponents = rule.components(separatedBy: "=")
             guard ruleComponents.count == 2 else {
@@ -145,10 +149,25 @@ public struct RRule {
             if ruleName == "BYDAY" {
                 // These variables will define the weekdays where the recurrence will be applied.
                 // In the RFC documentation, it is specified as BYDAY, but was renamed to avoid the ambiguity of that argument.
-                let byweekday = ruleValue.components(separatedBy: ",").compactMap({ (string) -> EKWeekday? in
-                    return EKWeekday.weekdayFromSymbol(string)
-                })
-                recurrenceRule.byweekday = byweekday.sorted(by: <)
+                plainByWeekdays = []
+                ordinalByWeekdays = []
+                bydayPositions = []
+                hasInvalidOrMixedByDayToken = false
+                for token in ruleValue.components(separatedBy: ",") {
+                    if let weekday = EKWeekday.weekdayFromSymbol(token) {
+                        plainByWeekdays.append(weekday)
+                        hasInvalidOrMixedByDayToken = true
+                    } else if token.count > 2,
+                              let weekday = EKWeekday.weekdayFromSymbol(String(token.suffix(2))),
+                              let setpo = Int(token.dropLast(2)),
+                              (-5...5 ~= setpo) && (setpo != 0) {
+                        ordinalByWeekdays.append(weekday)
+                        bydayPositions.append(setpo)
+                    } else {
+                        hasInvalidOrMixedByDayToken = true
+                    }
+                }
+                recurrenceRule.byweekday = Array(Set(plainByWeekdays)).sorted(by: <)
             }
 
             if ruleName == "BYHOUR" {
@@ -178,6 +197,30 @@ public struct RRule {
             return nil
         }
         recurrenceRule.frequency = frequency
+
+        // Only convert positional BYDAY (e.g. -1SU, 2TU) into bysetpos when BYSETPOS
+        // means the exact same thing: monthly frequency, no BY* part other than BYMONTH,
+        // and a single weekday with every token positioned in -5...5. With one weekday,
+        // BYSETPOS over that weekday's dates in the month selects exactly the nth
+        // occurrence for any n in ±1...5, so mixed signs (e.g. 1MO,-1MO) are equivalent too.
+        // BYMONTH is allowed: with MONTHLY it only filters which months are used,
+        // and BYSETPOS is still applied within each remaining month.
+        let hasOtherByPart = !recurrenceRule.bysetpos.isEmpty
+            || !recurrenceRule.byyearday.isEmpty
+            || !recurrenceRule.byweekno.isEmpty
+            || !recurrenceRule.bymonthday.isEmpty
+            || !recurrenceRule.byhour.isEmpty
+            || !recurrenceRule.byminute.isEmpty
+            || !recurrenceRule.bysecond.isEmpty
+        let uniqueOrdinalWeekdays = Set(ordinalByWeekdays)
+        if frequency == .monthly,
+           !hasOtherByPart,
+           !hasInvalidOrMixedByDayToken,
+           !bydayPositions.isEmpty,
+           uniqueOrdinalWeekdays.count == 1 {
+            recurrenceRule.byweekday = Array(uniqueOrdinalWeekdays).sorted(by: <)
+            recurrenceRule.bysetpos = Array(Set(bydayPositions)).sorted(by: <)
+        }
 
         return recurrenceRule
     }
