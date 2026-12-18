@@ -145,10 +145,23 @@ public struct RRule {
             if ruleName == "BYDAY" {
                 // These variables will define the weekdays where the recurrence will be applied.
                 // In the RFC documentation, it is specified as BYDAY, but was renamed to avoid the ambiguity of that argument.
-                let byweekday = ruleValue.components(separatedBy: ",").compactMap({ (string) -> EKWeekday? in
-                    return EKWeekday.weekdayFromSymbol(string)
-                })
+                var byweekday: [EKWeekday] = []
+                var bydaySetpos: [Int] = []
+                for token in ruleValue.components(separatedBy: ",") {
+                    if let weekday = EKWeekday.weekdayFromSymbol(token) {
+                        byweekday.append(weekday)
+                    } else if token.count > 2,
+                              let weekday = EKWeekday.weekdayFromSymbol(String(token.suffix(2))),
+                              let setpo = Int(token.dropLast(2)),
+                              (-53...53 ~= setpo) && (setpo != 0) {
+                        byweekday.append(weekday)
+                        bydaySetpos.append(setpo)
+                    }
+                }
                 recurrenceRule.byweekday = byweekday.sorted(by: <)
+                if recurrenceRule.bysetpos.isEmpty, !bydaySetpos.isEmpty {
+                    recurrenceRule.bysetpos = Array(Set(bydaySetpos)).sorted(by: <)
+                }
             }
 
             if ruleName == "BYHOUR" {
