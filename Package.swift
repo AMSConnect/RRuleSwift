@@ -22,6 +22,11 @@ let package = Package(
             name: "myscript",
             dependencies: ["RRuleSwift"],
             path: "Scripts"
+        ),
+        .testTarget(
+            name: "RRuleSwiftTests",
+            dependencies: ["RRuleSwift"],
+            path: "Tests/RRuleSwiftTests"
         )
     ]
 )
